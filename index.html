@@ -135,6 +135,13 @@
       <p class="error" id="cajas-msg" role="alert"></p>
       <p class="ayuda" id="cajas-ayuda">Pedido mínimo: 10 cajas. Desde 50 cajas, 5 % de descuento.</p>
     </div>
+
+    <div class="campo">
+      <label class="titulo" for="extra">Descuento adicional (%)</label>
+      <input type="text" id="extra" inputmode="decimal" autocomplete="off" placeholder="0" aria-describedby="extra-msg extra-ayuda">
+      <p class="error" id="extra-msg" role="alert"></p>
+      <p class="ayuda" id="extra-ayuda">Opcional. Se aplica sobre el subtotal ya con el descuento por volumen. No afecta al flete.</p>
+    </div>
   </section>
 
   <section class="card" aria-labelledby="t-envio">
@@ -163,6 +170,7 @@
     <div id="resultado" hidden>
       <div class="fila"><span>Subtotal</span><span id="r-subtotal"></span></div>
       <div class="fila"><span>Descuento 5 %</span><span id="r-desc"></span></div>
+      <div class="fila"><span id="l-extra">Descuento adicional</span><span id="r-extra"></span></div>
       <div class="fila"><span id="l-flete">Flete</span><span id="r-flete"></span></div>
       <div class="total"><span>TOTAL</span><strong id="r-total"></strong></div>
     </div>
@@ -214,6 +222,15 @@
     return { ok: true, valor: n };
   }
 
+  function leerDescExtra() {
+    var s = $('extra').value.trim().replace(',', '.');
+    if (s === '') return { ok: true, valor: 0, puntosBase: 0 };
+    if (!/^\d+(\.\d{1,2})?$/.test(s)) return { ok: false, msg: 'Escribe un porcentaje válido, por ejemplo 3 o 2.5.' };
+    var p = parseFloat(s);
+    if (p > 100) return { ok: false, msg: 'El descuento no puede ser mayor a 100 %.' };
+    return { ok: true, valor: p, puntosBase: Math.round(p * 100) };
+  }
+
   function marcar(inputId, msgId, msg) {
     $(msgId).textContent = msg || '';
     if (msg) $(inputId).setAttribute('aria-invalid', 'true');
@@ -223,9 +240,11 @@
   // ---- Cálculo principal ----
   function actualizar() {
     var cajas = leerCajas();
+    var ex = leerDescExtra();
 
     // Errores visibles (cajas solo después de que el vendedor la toque)
     marcar('cajas', 'cajas-msg', (!cajas.ok && (tocoCajas || !cajas.vacio)) ? cajas.msg : '');
+    marcar('extra', 'extra-msg', ex.ok ? '' : ex.msg);
 
     // Ayuda dinámica del descuento
     var ayuda = 'Pedido mínimo: ' + MIN_CAJAS + ' cajas. Desde ' + DESC_DESDE + ' cajas, ' + DESC_PCT + ' % de descuento.';
@@ -236,7 +255,7 @@
     }
     $('cajas-ayuda').textContent = ayuda;
 
-    var listo = cajas.ok;
+    var listo = cajas.ok && ex.ok;
     $('resultado').hidden = !listo;
     $('vacio').hidden = listo;
     $('copiar').disabled = !listo;
@@ -246,7 +265,7 @@
     if (!listo) {
       $('vacio').textContent = (cajas.vacio && !tocoCajas)
         ? 'Ingresa el número de cajas para ver el total.'
-        : 'Corrige el número de cajas para ver el total.';
+        : 'Corrige los campos marcados para ver el total.';
       $('texto').textContent = 'Completa los datos para generar la cotización.';
       textoActual = '';
       return;
@@ -260,10 +279,14 @@
     var subtotal = prod.precio * n;
     var descuento = n >= DESC_DESDE ? Math.round(subtotal * DESC_PCT / 100) : 0;
     var flete = inco === 'CFR' ? dest.flete * n : 0;
-    var total = subtotal - descuento + flete;
+    var base = subtotal - descuento;
+    var extra = Math.round(base * ex.puntosBase / 10000);
+    var total = base - extra + flete;
 
     $('r-subtotal').textContent = usd(subtotal);
     $('r-desc').textContent = descuento ? '− ' + usd(descuento) : '—';
+    $('l-extra').textContent = extra ? 'Descuento adicional ' + ex.valor + ' %' : 'Descuento adicional';
+    $('r-extra').textContent = extra ? '− ' + usd(extra) : '—';
     $('l-flete').textContent = inco === 'CFR' ? 'Flete a ' + dest.nombre : 'Flete';
     $('r-flete').textContent = inco === 'CFR' ? usd(flete) : 'No incluido (FOB)';
     $('r-total').textContent = usd(total);
@@ -281,6 +304,7 @@
     L.push('');
     L.push('Subtotal: ' + usd(subtotal));
     if (descuento) L.push('Descuento ' + DESC_PCT + ' %: -' + usd(descuento));
+    if (extra) L.push('Descuento adicional ' + ex.valor + ' %: -' + usd(extra));
     L.push(inco === 'CFR' ? 'Flete: ' + usd(flete) : 'Flete: no incluido (FOB)');
     L.push('*TOTAL: ' + usd(total) + '*');
     L.push('');
@@ -329,6 +353,7 @@
   // ---- Eventos ----
   $('cajas').addEventListener('input', function () { tocoCajas = true; actualizar(); });
   $('cajas').addEventListener('blur', function () { tocoCajas = true; actualizar(); });
+  $('extra').addEventListener('input', actualizar);
   $('producto').addEventListener('change', actualizar);
   Array.prototype.forEach.call(document.querySelectorAll('input[type="radio"]'), function (r) {
     r.addEventListener('change', actualizar);
